@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Easy Compiler - Online Code Editor</title>
+  <meta name="description" content="Write, run and understand code with Easy Compiler.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.52.2/min/vs/editor/editor.main.min.css">
+</head>
+<body>
+<header class="navbar">
+  <div class="brand">
+    <div class="brand-icon">EC</div>
+    <div><h1>Easy Compiler</h1><span>Online Coding Platform</span></div>
+  </div>
+  <div class="navbar-right"><span class="online-status"><span class="status-dot"></span> Ready</span></div>
+</header>
+
+<main class="main-container">
+  <section class="page-heading">
+    <div><h2>Code Playground</h2><p>Write, run, understand errors and improve your programming skills.</p></div>
+    <div class="editor-info"><span>●</span> Beginner-friendly IDE</div>
+  </section>
+
+  <section class="toolbar">
+    <div class="toolbar-left">
+      <div class="language-control"><label for="language">Language</label>
+        <select id="language">
+          <option value="python">Python 3</option><option value="c">C</option>
+          <option value="cpp">C++</option><option value="java">Java</option>
+          <option value="javascript">JavaScript</option><option value="csharp">C#</option>
+          <option value="go">Go</option><option value="php">PHP</option>
+          <option value="ruby">Ruby</option><option value="rust">Rust</option>
+          <option value="typescript">TypeScript</option>
+        </select>
+      </div>
+      <div class="file-name" id="fileName">main.py</div>
+    </div>
+    <div class="toolbar-right">
+      <button id="clearCodeBtn" class="secondary-btn">Clear Code</button>
+      <button id="stopBtn" class="stop-btn" disabled>■ Stop</button>
+      <button id="runBtn" class="run-btn"><span>▶</span> Run Code</button>
+    </div>
+  </section>
+
+  <section class="workspace">
+    <div class="editor-panel">
+      <div class="panel-heading">
+        <div class="panel-title"><span class="panel-icon">⌨</span> Code Editor</div>
+        <span class="editor-language" id="editorLanguage">Python</span>
+      </div>
+      <div id="codeEditor"></div>
+      <div class="editor-footer"><span>Easy Compiler Editor</span><span id="cursorPosition">Ln 1, Col 1</span></div>
+    </div>
+
+    <div class="right-panel">
+      <section class="terminal-panel">
+        <div class="panel-heading">
+          <div class="panel-title"><span class="panel-icon">▣</span> Terminal</div>
+          <div class="terminal-actions"><span class="small-label" id="terminalMode">LOCAL INTERACTIVE</span><button id="clearBtn" class="clear-btn">Clear</button></div>
+        </div>
+        <div class="terminal-body" id="terminalBody" aria-live="polite">
+          <div class="terminal-welcome">Easy Compiler Terminal<br>Click <b>Run Code</b> to start your program.</div>
+        </div>
+        <form id="terminalForm" class="terminal-input-row" autocomplete="off">
+          <span class="terminal-prompt">›</span>
+          <input id="terminalInput" type="text" placeholder="Program input appears here when requested..." disabled>
+          <button type="submit" id="sendInputBtn" disabled>Send</button>
+        </form>
+        <div class="execution-info"><span id="executionStatus">Waiting for execution</span><span id="executionTime"></span></div>
+      </section>
+
+      <section class="explanation-panel" id="explanationPanel" hidden>
+        <div class="panel-heading">
+          <div class="panel-title"><span class="panel-icon">✦</span> Understand Your Error</div>
+          <span class="small-label" id="explanationSource">RULE-BASED</span>
+        </div>
+        <div class="explanation-content">
+          <h3 id="errorTitle">Error detected</h3>
+          <p><b>What happened?</b></p><p id="errorWhat"></p>
+          <p><b>How to fix it?</b></p><p id="errorFix"></p>
+          <div id="correctedExampleWrap" hidden><p><b>Suggested example</b></p><pre id="correctedExample"></pre></div>
+          <p><b>Beginner tip</b></p><p id="errorTip"></p>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section class="shortcut-info">
+    <div><span class="shortcut-key">Ctrl</span> + <span class="shortcut-key">Enter</span> <span>Run your program</span></div>
+    <div>Monaco Editor · Judge0 · Interactive local runner</div>
+  </section>
+
+  <footer><div class="footer-brand"><strong>Easy Compiler</strong><span>Built for Students</span></div><p>© 2026 Easy Compiler. All rights reserved.</p></footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.52.2/min/vs/loader.min.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
