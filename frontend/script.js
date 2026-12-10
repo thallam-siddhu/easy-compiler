@@ -21,6 +21,8 @@ const languages = {
     name: "Python",
     extension: "main.py",
     monaco: "python",
+    jdoodle: "python3",
+    versionIndex: 6,
     code: 'name = input("Enter your name: ")\nprint("Hello", name)\nage = input("Enter your age: ")\nprint("Your age is", age)'
   },
 
@@ -28,6 +30,8 @@ const languages = {
     name: "C",
     extension: "main.c",
     monaco: "c",
+    jdoodle: "c",
+    versionIndex: 7,
     code: '#include <stdio.h>\nint main(void) {\n    char name[100];\n    printf("Enter your name: ");\n    fflush(stdout);\n    scanf("%99s", name);\n    printf("Hello, %s\\n", name);\n    return 0;\n}'
   },
 
@@ -35,6 +39,8 @@ const languages = {
     name: "C++",
     extension: "main.cpp",
     monaco: "cpp",
+    jdoodle: "cpp",
+    versionIndex: 7,
     code: '#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n    string name;\n    cout << "Enter your name: " << flush;\n    getline(cin, name);\n    cout << "Hello, " << name << endl;\n    return 0;\n}'
   },
 
@@ -42,6 +48,8 @@ const languages = {
     name: "Java",
     extension: "Main.java",
     monaco: "java",
+    jdoodle: "java",
+    versionIndex: 6,
     code: 'import java.util.Scanner;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        System.out.print("Enter your name: ");\n        System.out.flush();\n        String name = sc.nextLine();\n        System.out.println("Hello " + name);\n    }\n}'
   },
 
@@ -49,6 +57,8 @@ const languages = {
     name: "JavaScript",
     extension: "main.js",
     monaco: "javascript",
+    jdoodle: "nodejs",
+    versionIndex: 7,
     code: 'const readline = require("readline");\nconst rl = readline.createInterface({ input: process.stdin, output: process.stdout });\nrl.question("Enter your name: ", name => {\n  console.log("Hello " + name);\n  rl.close();\n});'
   },
 
@@ -56,6 +66,8 @@ const languages = {
     name: "C#",
     extension: "Program.cs",
     monaco: "csharp",
+    jdoodle: "csharp",
+    versionIndex: 6,
     code: 'using System;\nclass Program {\n    static void Main() {\n        Console.Write("Enter your name: ");\n        string name = Console.ReadLine();\n        Console.WriteLine("Hello " + name);\n    }\n}'
   },
 
@@ -63,6 +75,8 @@ const languages = {
     name: "Go",
     extension: "main.go",
     monaco: "go",
+    jdoodle: "go",
+    versionIndex: 6,
     code: 'package main\nimport "fmt"\nfunc main() {\n    var name string\n    fmt.Print("Enter your name: ")\n    fmt.Scanln(&name)\n    fmt.Println("Hello", name)\n}'
   },
 
@@ -70,6 +84,8 @@ const languages = {
     name: "PHP",
     extension: "main.php",
     monaco: "php",
+    jdoodle: "php",
+    versionIndex: 6,
     code: '<?php\necho "Enter your name: ";\n$name = trim(fgets(STDIN));\necho "Hello " . $name . PHP_EOL;\n?>'
   },
 
@@ -77,6 +93,8 @@ const languages = {
     name: "Ruby",
     extension: "main.rb",
     monaco: "ruby",
+    jdoodle: "ruby",
+    versionIndex: 6,
     code: 'print "Enter your name: "\nname = gets.chomp\nputs "Hello #{name}"'
   },
 
@@ -84,6 +102,8 @@ const languages = {
     name: "Rust",
     extension: "main.rs",
     monaco: "rust",
+    jdoodle: "rust",
+    versionIndex: 6,
     code: 'use std::io::{self, Write};\nfn main() {\n    let mut name = String::new();\n    print!("Enter your name: ");\n    io::stdout().flush().expect("Could not flush output");\n    io::stdin().read_line(&mut name).expect("Failed to read input");\n    println!("Hello {}", name.trim());\n}'
   },
 
@@ -91,6 +111,8 @@ const languages = {
     name: "TypeScript",
     extension: "main.ts",
     monaco: "typescript",
+    jdoodle: "typescript",
+    versionIndex: 1,
     code: 'const message: string = "Hello, Easy Compiler!";\nconsole.log(message);'
   }
 };
@@ -100,15 +122,30 @@ let editorReady = false;
 let currentLanguage = "python";
 
 let socket = null;
+let jdoodleClient = null;
+let jdoodleConnected = false;
+let jdoodleToken = null;
+let jdoodleTokenTime = 0;
+
+let executionMode = null;
+
 let runStartedAt = 0;
 let running = false;
-
 let activeTerminalInput = null;
 
 const monacoVersion = "0.52.2";
 
 const monacoCdn =
   `https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/${monacoVersion}/min/vs`;
+
+const JDOODLE_SOCKET_URL =
+  "https://api.jdoodle.com/v1/stomp";
+
+const JDOODLE_SEND_URL =
+  "/app/execute-ws-api-token";
+
+const JDOODLE_QUEUE =
+  "/user/queue/execute-i";
 
 
 /* =========================================
@@ -126,10 +163,70 @@ function removeInlineInput() {
   }
 }
 
+function appendTerminal(text, cls = "") {
+  if (text === undefined || text === null || text === "") {
+    return;
+  }
+
+  const welcome = terminalBody.querySelector(".terminal-welcome");
+
+  if (welcome) {
+    welcome.remove();
+  }
+
+  const output = document.createElement("span");
+
+  output.className = `terminal-line ${cls}`;
+  output.style.whiteSpace = "pre-wrap";
+  output.style.display = "inline";
+  output.textContent = text;
+
+  terminalBody.appendChild(output);
+
+  scrollTerminal();
+}
+
 
 /* =========================================
    INLINE TERMINAL INPUT
 ========================================= */
+
+function sendProgramInput(value) {
+  if (!running) return;
+
+  if (executionMode === "local") {
+    if (!socket || !socket.connected) {
+      appendTerminal("\nLocal terminal connection lost.\n", "error");
+      return;
+    }
+
+    socket.emit("terminal_input", {
+      text: value
+    });
+
+    return;
+  }
+
+  if (executionMode === "jdoodle") {
+    if (!jdoodleClient || !jdoodleConnected) {
+      appendTerminal("\nJDoodle connection is unavailable.\n", "error");
+      return;
+    }
+
+    try {
+      jdoodleClient.send(
+        JDOODLE_SEND_URL,
+        value + "\n",
+        {
+          message_type: "input",
+          token: jdoodleToken
+        }
+      );
+    } catch (error) {
+      appendTerminal("\nUnable to send program input.\n", "error");
+    }
+  }
+}
 
 function createInlineInput() {
   if (!running || activeTerminalInput) return;
@@ -159,35 +256,25 @@ function createInlineInput() {
 
     event.preventDefault();
 
-    if (!running || !socket || activeTerminalInput !== input) {
+    if (!running || activeTerminalInput !== input) {
       return;
     }
 
-    // Read the value typed by the user.
     const value = input.textContent || "";
 
-    // Prevent submitting the same input twice.
     input.contentEditable = "false";
 
-    // Replace the editable element with a normal text node.
     const submittedText = document.createTextNode(value);
-
     input.replaceWith(submittedText);
 
-    // Add a real HTML line break after the submitted input.
     const lineBreak = document.createElement("br");
-
     submittedText.after(lineBreak);
 
     input.classList.add("input-echo");
 
-    // Clear the active input reference.
     activeTerminalInput = null;
 
-    // Send input to the Python/backend process.
-    socket.emit("terminal_input", {
-      text: value
-    });
+    sendProgramInput(value);
 
     scrollTerminal();
   });
@@ -198,39 +285,7 @@ function createInlineInput() {
 
   scrollTerminal();
 
-  // Automatically focus the input cursor.
   input.focus();
-}
-
-
-/* =========================================
-   TERMINAL OUTPUT
-========================================= */
-
-function appendTerminal(text, cls = "") {
-  if (text === undefined || text === null || text === "") {
-    return;
-  }
-
-  const welcome = terminalBody.querySelector(".terminal-welcome");
-
-  if (welcome) {
-    welcome.remove();
-  }
-
-  const output = document.createElement("span");
-
-  output.className = `terminal-line ${cls}`;
-
-  // Preserve every newline received from the running program.
-  output.style.whiteSpace = "pre-wrap";
-  output.style.display = "inline";
-
-  output.textContent = text;
-
-  terminalBody.appendChild(output);
-
-  scrollTerminal();
 }
 
 
@@ -246,7 +301,6 @@ function clearTerminal() {
   const welcome = document.createElement("div");
 
   welcome.className = "terminal-welcome";
-
   welcome.textContent =
     "Terminal cleared. Click Run Code to execute your program.";
 
@@ -255,7 +309,6 @@ function clearTerminal() {
   $("explanationPanel").hidden = true;
 
   executionStatus.textContent = "Terminal cleared";
-
   executionTime.textContent = "";
 }
 
@@ -290,7 +343,6 @@ function updateEditorInformation() {
   const cfg = languages[currentLanguage];
 
   fileName.textContent = cfg.extension;
-
   editorLanguage.textContent = cfg.name;
 
   monaco.editor.setModelLanguage(
@@ -327,10 +379,8 @@ function showExplanation(data) {
   const example = data.corrected_example || "";
 
   $("correctedExampleWrap").hidden = !example;
-
   $("correctedExample").textContent = example;
 }
-
 
 async function requestExplanation(diagnostic) {
   if (!diagnostic) return;
@@ -338,11 +388,9 @@ async function requestExplanation(diagnostic) {
   try {
     const response = await fetch("/api/explain", {
       method: "POST",
-
       headers: {
         "Content-Type": "application/json"
       },
-
       body: JSON.stringify({
         language: currentLanguage,
         code: editor.getValue(),
@@ -364,13 +412,51 @@ async function requestExplanation(diagnostic) {
 
 
 /* =========================================
-   SOCKET CONNECTION
+   LOAD EXECUTION MODE
+========================================= */
+
+async function loadExecutionMode() {
+  try {
+    const response = await fetch("/api/health");
+
+    if (!response.ok) {
+      throw new Error("Health check failed.");
+    }
+
+    const data = await response.json();
+
+    executionMode = data.interactive_local_enabled
+      ? "local"
+      : "jdoodle";
+
+    if (executionMode === "local") {
+      $("terminalMode").textContent = "LOCAL INTERACTIVE";
+      connectSocket();
+    } else {
+      $("terminalMode").textContent = "JDOODLE INTERACTIVE";
+    }
+
+    executionStatus.textContent = "Ready to execute";
+
+  } catch (error) {
+    executionStatus.textContent = "Server connection unavailable";
+
+    appendTerminal(
+      "\nUnable to detect the execution server. Refresh the page and try again.\n",
+      "error"
+    );
+  }
+}
+
+
+/* =========================================
+   LOCAL SOCKET CONNECTION
 ========================================= */
 
 function connectSocket() {
   if (typeof io === "undefined") {
     appendTerminal(
-      "Socket.IO library could not load. Check your internet connection.\n",
+      "Socket.IO library could not load.\n",
       "error"
     );
 
@@ -383,7 +469,6 @@ function connectSocket() {
     $("terminalMode").textContent = "LOCAL INTERACTIVE";
   });
 
-
   socket.on("terminal_started", (data) => {
     executionStatus.textContent =
       data.message || "Program running";
@@ -391,24 +476,17 @@ function connectSocket() {
     setRunning(true);
   });
 
-
   socket.on("terminal_output", (data) => {
     if (!running) return;
 
-    // Remove an old editable cursor if one exists.
-    // Normally there should be none after input submission.
     if (activeTerminalInput) {
       removeInlineInput();
     }
 
-    // Display the actual program output.
     appendTerminal(data.text || "");
 
-    // Put the cursor after the latest program output.
-    // This lets the user type beside the next input prompt.
     createInlineInput();
   });
-
 
   socket.on("terminal_finished", (data) => {
     setRunning(false);
@@ -420,12 +498,11 @@ function connectSocket() {
       `${((performance.now() - runStartedAt) / 1000).toFixed(2)} s`;
 
     if (data.return_code !== 0) {
-      const diagnostic = terminalBody.innerText;
-
-      requestExplanation(diagnostic.slice(-12000));
+      requestExplanation(
+        terminalBody.innerText.slice(-12000)
+      );
     }
   });
-
 
   socket.on("terminal_error", (data) => {
     setRunning(false);
@@ -442,7 +519,6 @@ function connectSocket() {
     );
   });
 
-
   socket.on("disconnect", () => {
     if (running) {
       setRunning(false);
@@ -450,11 +526,239 @@ function connectSocket() {
       executionStatus.textContent = "Connection lost";
 
       appendTerminal(
-        "\nTerminal connection lost. Run again to reconnect.\n",
+        "\nLocal terminal connection lost. Run again to reconnect.\n",
         "error"
       );
     }
   });
+}
+
+
+/* =========================================
+   JDoodle TOKEN
+========================================= */
+
+async function getJDoodleToken() {
+  // Reuse the token for up to 165 seconds.
+  // JDoodle tokens are valid for three minutes.
+  const tokenAge = Date.now() - jdoodleTokenTime;
+
+  if (
+    jdoodleToken &&
+    tokenAge < 165000
+  ) {
+    return jdoodleToken;
+  }
+
+  const response = await fetch("/api/jdoodle/token", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({})
+  });
+
+  const data = await response.json();
+
+  if (!response.ok || !data.token) {
+    throw new Error(
+      data.error || "Unable to obtain JDoodle access token."
+    );
+  }
+
+  jdoodleToken = data.token;
+  jdoodleTokenTime = Date.now();
+
+  return jdoodleToken;
+}
+
+
+/* =========================================
+   JDoodle CONNECTION
+========================================= */
+
+function disconnectJDoodle() {
+  if (jdoodleClient) {
+    try {
+      jdoodleClient.disconnect(() => {
+        // Connection closed.
+      });
+    } catch (error) {
+      // Ignore disconnect errors.
+    }
+  }
+
+  jdoodleClient = null;
+  jdoodleConnected = false;
+}
+
+async function connectJDoodle(token) {
+  if (
+    jdoodleClient &&
+    jdoodleConnected
+  ) {
+    return jdoodleClient;
+  }
+
+  if (
+    typeof SockJS === "undefined" ||
+    typeof webstomp === "undefined"
+  ) {
+    throw new Error(
+      "JDoodle browser libraries failed to load. Refresh the page."
+    );
+  }
+
+  disconnectJDoodle();
+
+  return new Promise((resolve, reject) => {
+    const client = webstomp.over(
+      new SockJS(JDOODLE_SOCKET_URL),
+      {
+        heartbeat: false
+      }
+    );
+
+    jdoodleClient = client;
+
+    client.connect(
+      {},
+      () => {
+        jdoodleConnected = true;
+
+        client.subscribe(
+          JDOODLE_QUEUE,
+          handleJDoodleMessage
+        );
+
+        resolve(client);
+      },
+      (error) => {
+        jdoodleConnected = false;
+
+        reject(
+          new Error(
+            "Could not connect to JDoodle. Check your connection and try again."
+          )
+        );
+      }
+    );
+  });
+}
+
+
+/* =========================================
+   JDoodle MESSAGE HANDLER
+========================================= */
+
+function handleJDoodleMessage(message) {
+  const status = Number(message.headers.statusCode);
+  const body = message.body || "";
+
+  // 201 = program started.
+  if (status === 201) {
+    executionStatus.textContent = "Program running";
+    return;
+  }
+
+  // 204 = execution time.
+  if (status === 204) {
+    executionTime.textContent = body
+      ? body
+      : `${((performance.now() - runStartedAt) / 1000).toFixed(2)} s`;
+
+    return;
+  }
+
+  // 410 = execution stream closed.
+  if (status === 410) {
+    setRunning(false);
+
+    executionStatus.textContent = "Execution finished";
+
+    if (!executionTime.textContent) {
+      executionTime.textContent =
+        `${((performance.now() - runStartedAt) / 1000).toFixed(2)} s`;
+    }
+
+    return;
+  }
+
+  // Authentication, credit or server errors.
+  if ([400, 401, 404, 429, 500].includes(status)) {
+    setRunning(false);
+
+    executionStatus.textContent = "JDoodle execution error";
+
+    const messages = {
+      400: "JDoodle rejected the execution request.",
+      401: "JDoodle authentication failed. Please check the API credentials.",
+      404: "JDoodle could not find the requested project.",
+      429: "JDoodle daily API allowance has been reached.",
+      500: "JDoodle encountered a server error."
+    };
+
+    appendTerminal(
+      `\n${messages[status] || "JDoodle error"}\n${body}\n`,
+      "error"
+    );
+
+    return;
+  }
+
+  // Other messages contain program output.
+  if (body) {
+    if (activeTerminalInput) {
+      removeInlineInput();
+    }
+
+    appendTerminal(body);
+
+    if (running) {
+      createInlineInput();
+    }
+  }
+}
+
+
+/* =========================================
+   RUN ON JDOODLE
+========================================= */
+
+async function runOnJDoodle(code) {
+  const cfg = languages[currentLanguage];
+
+  if (!cfg) {
+    throw new Error("Unsupported programming language.");
+  }
+
+  const token = await getJDoodleToken();
+
+  if (!running) return;
+
+  const client = await connectJDoodle(token);
+
+  if (!running) {
+    disconnectJDoodle();
+    return;
+  }
+
+  const payload = {
+    script: code,
+    language: cfg.jdoodle,
+    versionIndex: cfg.versionIndex
+  };
+
+  client.send(
+    JDOODLE_SEND_URL,
+    JSON.stringify(payload),
+    {
+      message_type: "execute",
+      token: token
+    }
+  );
+
+  executionStatus.textContent = "Program submitted to JDoodle";
 }
 
 
@@ -470,7 +774,6 @@ function initializeEditor() {
     );
 
     executionStatus.textContent = "Editor unavailable";
-
     return;
   }
 
@@ -487,15 +790,10 @@ function initializeEditor() {
         $("codeEditor"),
         {
           value: languages.python.code,
-
           language: "python",
-
           theme: "vs-dark",
-
           automaticLayout: true,
-
           fontSize: 14,
-
           fontFamily: "Consolas, monospace",
 
           minimap: {
@@ -503,23 +801,14 @@ function initializeEditor() {
           },
 
           lineNumbers: "on",
-
           roundedSelection: false,
-
           scrollBeyondLastLine: false,
-
           tabSize: 4,
-
           insertSpaces: true,
-
           wordWrap: "on",
-
           autoIndent: "full",
-
           formatOnPaste: true,
-
           suggestOnTriggerCharacters: true,
-
           quickSuggestions: true,
 
           padding: {
@@ -555,10 +844,29 @@ function initializeEditor() {
    RUN PROGRAM
 ========================================= */
 
-function runProgram() {
-  if (!editorReady || !editor || !socket) return;
+async function runProgram() {
+  if (!editorReady || !editor) return;
+
+  if (!executionMode) {
+    appendTerminal(
+      "Execution server is still connecting. Please try again.\n",
+      "error"
+    );
+    return;
+  }
 
   if (running) return;
+
+  if (
+    executionMode === "local" &&
+    (!socket || !socket.connected)
+  ) {
+    appendTerminal(
+      "Local terminal is not connected. Refresh the page and try again.\n",
+      "error"
+    );
+    return;
+  }
 
   const code = editor.getValue();
 
@@ -569,7 +877,6 @@ function runProgram() {
     );
 
     executionStatus.textContent = "No code";
-
     return;
   }
 
@@ -578,8 +885,6 @@ function runProgram() {
   $("explanationPanel").hidden = true;
 
   runStartedAt = performance.now();
-
-  executionStatus.textContent = "Starting local program...";
 
   executionTime.textContent = "";
 
@@ -590,10 +895,64 @@ function runProgram() {
     "system"
   );
 
-  socket.emit("terminal_start", {
-    language: currentLanguage,
-    code: code
-  });
+  try {
+    if (executionMode === "local") {
+      executionStatus.textContent = "Starting local program...";
+
+      socket.emit("terminal_start", {
+        language: currentLanguage,
+        code: code
+      });
+
+    } else {
+      executionStatus.textContent = "Connecting to JDoodle...";
+
+      await runOnJDoodle(code);
+    }
+
+  } catch (error) {
+    setRunning(false);
+
+    executionStatus.textContent = "Execution failed";
+
+    appendTerminal(
+      `\n${error.message || "Unable to start execution."}\n`,
+      "error"
+    );
+  }
+}
+
+
+/* =========================================
+   STOP PROGRAM
+========================================= */
+
+function stopProgram() {
+  if (!running) return;
+
+  if (executionMode === "local") {
+    if (socket) {
+      socket.emit("terminal_stop");
+    }
+
+    setRunning(false);
+
+    executionStatus.textContent = "Stopped by user";
+    return;
+  }
+
+  if (executionMode === "jdoodle") {
+    disconnectJDoodle();
+
+    setRunning(false);
+
+    executionStatus.textContent = "JDoodle connection disconnected";
+
+    appendTerminal(
+      "\nTerminal disconnected. The remote execution may continue until JDoodle stops it.\n",
+      "system"
+    );
+  }
 }
 
 
@@ -605,6 +964,16 @@ languageSelect.addEventListener("change", () => {
   const selected = languageSelect.value;
 
   if (!languages[selected]) return;
+
+  if (running) {
+    appendTerminal(
+      "\nStop the current program before changing languages.\n",
+      "error"
+    );
+
+    languageSelect.value = currentLanguage;
+    return;
+  }
 
   currentLanguage = selected;
 
@@ -627,23 +996,20 @@ languageSelect.addEventListener("change", () => {
 
 runBtn.addEventListener("click", runProgram);
 
-
-stopBtn.addEventListener("click", () => {
-  if (socket && running) {
-    socket.emit("terminal_stop");
-
-    setRunning(false);
-
-    executionStatus.textContent = "Stopping program...";
-  }
-});
-
+stopBtn.addEventListener("click", stopProgram);
 
 clearBtn.addEventListener("click", clearTerminal);
 
-
 clearCodeBtn.addEventListener("click", () => {
   if (!editorReady) return;
+
+  if (running) {
+    appendTerminal(
+      "\nStop the current program before clearing the code.\n",
+      "error"
+    );
+    return;
+  }
 
   editor.setValue("");
 
@@ -661,4 +1027,4 @@ clearCodeBtn.addEventListener("click", () => {
 
 initializeEditor();
 
-connectSocket();
+loadExecutionMode();

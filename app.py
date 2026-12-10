@@ -32,6 +32,11 @@ JUDGE0_URL = os.getenv(
 ).rstrip("/")
 JUDGE0_AUTH_TOKEN = os.getenv("JUDGE0_AUTH_TOKEN")
 
+# JDoodle WebSocket configuration
+JDOODLE_CLIENT_ID = os.getenv("JDOODLE_CLIENT_ID")
+JDOODLE_CLIENT_SECRET = os.getenv("JDOODLE_CLIENT_SECRET")
+JDOODLE_TOKEN_URL = "https://api.jdoodle.com/v1/auth-token"
+
 AI_API_KEY = os.getenv("AI_API_KEY")
 AI_BASE_URL = os.getenv(
     "AI_BASE_URL", "https://api.openai.com/v1"
@@ -52,12 +57,14 @@ app.config["MAX_CONTENT_LENGTH"] = 100 * 1024
 app.config["SECRET_KEY"] = os.getenv(
     "FLASK_SECRET_KEY", "change-this-development-secret"
 )
+
 limiter = Limiter(
     get_remote_address,
     app=app,
     default_limits=[],
     storage_uri="memory://"
 )
+
 cors_origins = os.getenv("CORS_ORIGINS")
 
 socketio = SocketIO(
@@ -136,7 +143,61 @@ def health():
         "runner_mode": RUNNER_MODE,
         "interactive_local_enabled": LOCAL_EXECUTION_ENABLED,
         "ai_configured": bool(AI_API_KEY),
+        "jdoodle_configured": bool(
+            JDOODLE_CLIENT_ID and JDOODLE_CLIENT_SECRET
+        ),
     })
+
+
+# Securely request a temporary JDoodle token.
+# The client secret is never sent to the browser.
+@app.route("/api/jdoodle/token", methods=["POST"])
+@limiter.limit("10 per minute")
+def jdoodle_token():
+    if not JDOODLE_CLIENT_ID or not JDOODLE_CLIENT_SECRET:
+        app.logger.error("JDoodle credentials are missing.")
+        return json_error(
+            "JDoodle is not configured on the server.",
+            503
+        )
+
+    try:
+        response = requests.post(
+            JDOODLE_TOKEN_URL,
+            json={
+                "clientId": JDOODLE_CLIENT_ID,
+                "clientSecret": JDOODLE_CLIENT_SECRET,
+            },
+            headers={"Content-Type": "application/json"},
+            timeout=(5, 15)
+        )
+
+        response.raise_for_status()
+
+        token = response.text.strip()
+
+        if not token:
+            app.logger.error("JDoodle returned an empty token.")
+            return json_error(
+                "JDoodle did not return an access token.",
+                502
+            )
+
+        return jsonify({"token": token})
+
+    except requests.exceptions.Timeout:
+        app.logger.exception("JDoodle token request timed out.")
+        return json_error(
+            "JDoodle authentication timed out. Please try again.",
+            504
+        )
+
+    except requests.exceptions.RequestException:
+        app.logger.exception("JDoodle authentication failed.")
+        return json_error(
+            "Unable to authenticate with JDoodle.",
+            502
+        )
 
 
 def explain_rule_based(language, diagnostic, code):
@@ -384,7 +445,6 @@ def run_compiler(command, workdir, timeout):
 def build_local_command(language, source, workdir):
     source = str(source)
     out = workdir / "program"
-    env = child_environment()
 
     if language == "python":
         return [sys.executable, "-X", "utf8", "-u", source]
@@ -696,7 +756,6 @@ def terminal_start(data):
         )
 
         # No automatic execution timeout.
-        # The program stays alive until it finishes or the user stops it.
         socketio.start_background_task(
             read_process_output,
             sid,
