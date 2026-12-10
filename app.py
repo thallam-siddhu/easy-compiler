@@ -11,6 +11,8 @@ from pathlib import Path
 import requests
 from flask import Flask, jsonify, request, send_from_directory
 from flask_socketio import SocketIO, emit
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
 ROOT = Path(__file__).resolve().parent
 FRONTEND_FOLDER = ROOT / "frontend"
@@ -50,7 +52,12 @@ app.config["MAX_CONTENT_LENGTH"] = 100 * 1024
 app.config["SECRET_KEY"] = os.getenv(
     "FLASK_SECRET_KEY", "change-this-development-secret"
 )
-
+limiter = Limiter(
+    get_remote_address,
+    app=app,
+    default_limits=[],
+    storage_uri="memory://"
+)
 cors_origins = os.getenv("CORS_ORIGINS")
 
 socketio = SocketIO(
@@ -153,6 +160,7 @@ def explain_rule_based(language, diagnostic, code):
 
 
 @app.route("/api/run", methods=["POST"])
+@limiter.limit("5 per minute")
 def run_code():
     """Non-interactive Judge0 execution. Input must be supplied up-front."""
     data = request.get_json(silent=True)

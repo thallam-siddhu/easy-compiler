@@ -3,3 +3,4 @@ Flask-SocketIO>=5.3,<6
 requests>=2.31,<3
 simple-websocket>=1.0,<2
 gunicorn>=23.0,<24
+Flask-Limiter>=3.8,<5
