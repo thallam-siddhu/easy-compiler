@@ -535,12 +535,10 @@ function connectSocket() {
 
 
 /* =========================================
-   JDoodle TOKEN
+   JDOODLE TOKEN
 ========================================= */
 
 async function getJDoodleToken() {
-  // Reuse the token for up to 165 seconds.
-  // JDoodle tokens are valid for three minutes.
   const tokenAge = Date.now() - jdoodleTokenTime;
 
   if (
@@ -574,15 +572,13 @@ async function getJDoodleToken() {
 
 
 /* =========================================
-   JDoodle CONNECTION
+   JDOODLE CONNECTION
 ========================================= */
 
 function disconnectJDoodle() {
   if (jdoodleClient) {
     try {
-      jdoodleClient.disconnect(() => {
-        // Connection closed.
-      });
+      jdoodleClient.disconnect(() => {});
     } catch (error) {
       // Ignore disconnect errors.
     }
@@ -633,7 +629,7 @@ async function connectJDoodle(token) {
 
         resolve(client);
       },
-      (error) => {
+      () => {
         jdoodleConnected = false;
 
         reject(
@@ -648,20 +644,18 @@ async function connectJDoodle(token) {
 
 
 /* =========================================
-   JDoodle MESSAGE HANDLER
+   JDOODLE MESSAGE HANDLER
 ========================================= */
 
 function handleJDoodleMessage(message) {
   const status = Number(message.headers.statusCode);
   const body = message.body || "";
 
-  // 201 = program started.
   if (status === 201) {
     executionStatus.textContent = "Program running";
     return;
   }
 
-  // 204 = execution time.
   if (status === 204) {
     executionTime.textContent = body
       ? body
@@ -670,7 +664,6 @@ function handleJDoodleMessage(message) {
     return;
   }
 
-  // 410 = execution stream closed.
   if (status === 410) {
     setRunning(false);
 
@@ -684,7 +677,6 @@ function handleJDoodleMessage(message) {
     return;
   }
 
-  // Authentication, credit or server errors.
   if ([400, 401, 404, 429, 500].includes(status)) {
     setRunning(false);
 
@@ -706,7 +698,6 @@ function handleJDoodleMessage(message) {
     return;
   }
 
-  // Other messages contain program output.
   if (body) {
     if (activeTerminalInput) {
       removeInlineInput();
@@ -786,13 +777,17 @@ function initializeEditor() {
   require(
     ["vs/editor/editor.main"],
     () => {
+      const editorContainer = $("codeEditor");
+
       editor = monaco.editor.create(
-        $("codeEditor"),
+        editorContainer,
         {
           value: languages.python.code,
           language: "python",
           theme: "vs-dark",
+
           automaticLayout: true,
+
           fontSize: 14,
           fontFamily: "Consolas, monospace",
 
@@ -802,7 +797,21 @@ function initializeEditor() {
 
           lineNumbers: "on",
           roundedSelection: false,
-          scrollBeyondLastLine: false,
+
+          // Improved scrolling
+          scrollBeyondLastLine: true,
+          scrollBeyondLastColumn: 5,
+          mouseWheelScrollSensitivity: 1,
+          fastScrollSensitivity: 5,
+          smoothScrolling: true,
+          scrollbar: {
+            vertical: "auto",
+            horizontal: "auto",
+            verticalScrollbarSize: 12,
+            horizontalScrollbarSize: 12,
+            alwaysConsumeMouseWheel: false
+          },
+
           tabSize: 4,
           insertSpaces: true,
           wordWrap: "on",
@@ -835,6 +844,13 @@ function initializeEditor() {
       executionStatus.textContent = "Ready to execute";
 
       updateEditorInformation();
+
+      // Recalculate editor layout when the window changes.
+      window.addEventListener("resize", () => {
+        if (editor) {
+          editor.layout();
+        }
+      });
     }
   );
 }
